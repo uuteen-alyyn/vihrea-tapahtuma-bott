@@ -17,12 +17,27 @@ from event_pipeline import (
     search_places, create_place, PlaceSearchError,
 )
 
-QUESTION_TIMEOUT     = 60   # seconds — user must type an answer
+QUESTION_TIMEOUT     = 600  # seconds — user must type an answer
 DESCRIPTION_TIMEOUT  = 900  # seconds — description can take longer to write
-BUTTON_TIMEOUT       = 120  # seconds — user must click a button / select
+BUTTON_TIMEOUT       = 600  # seconds — user must click a button / select
 
 TIMEOUT_MSG = "⏰ Vastasit liian hitaasti. Tapahtuman luominen peruutettu."
 CANCELLED_MSG = "❌ Tapahtuman luominen peruutettu."
+
+# Every question tells the user how to answer it. Users get confused when some
+# questions expect a button click and others a typed message, so the hint is
+# appended automatically by the low-level _ask_* helpers.
+HINT_TEXT   = "_(kirjoita vastaus viestinä)_"
+HINT_BUTTON = "_(paina nappia)_"
+
+
+def _with_hint(prompt: str, hint: str) -> str:
+    """Append the answer-mode hint to the first line of a prompt.
+
+    Later lines (if any) are explanations and stay as they are.
+    """
+    first, sep, rest = prompt.partition("\n")
+    return f"{first} {hint}{sep}{rest}"
 
 
 # ---------------------------------------------------------------------------
@@ -395,7 +410,9 @@ class DiscordSubmissionFlow:
 
         await self.thread.send(
             f"Hei {self.author.mention}! 👋 Täytetään tapahtuman tiedot yhdessä.\n"
-            f"Vastaa jokaiseen kysymykseen {QUESTION_TIMEOUT} sekunnin sisällä."
+            f"Osaan kysymyksistä vastataan painamalla nappia, osaan kirjoittamalla vastaus "
+            f"viestinä tähän ketjuun. Jokaisen kysymyksen perässä lukee, kumpi tapa on käytössä.\n"
+            f"Vastaa jokaiseen kysymykseen {QUESTION_TIMEOUT // 60} minuutin sisällä."
         )
 
         # Collect all fields
@@ -499,7 +516,7 @@ class DiscordSubmissionFlow:
         while True:
             await self._show_summary()
             view = YesNoView(self.author.id)
-            await self.thread.send("Ovatko tapahtuman tiedot oikein?", view=view)
+            await self.thread.send(_with_hint("Ovatko tapahtuman tiedot oikein?", HINT_BUTTON), view=view)
             await view.wait()
 
             if view.value is None:
@@ -521,7 +538,7 @@ class DiscordSubmissionFlow:
         while True:
             corr_view = CorrectionView(self.author.id)
             await self.thread.send(
-                "✏️ Valitse korjattava kenttä:", view=corr_view
+                _with_hint("✏️ Valitse korjattava kenttä:", HINT_BUTTON), view=corr_view
             )
             await corr_view.wait()
 
@@ -544,7 +561,7 @@ class DiscordSubmissionFlow:
 
             # Ask if they want to correct another field before re-confirming
             another_view = YesNoView(self.author.id)
-            await self.thread.send("Haluatko korjata vielä jotain muuta?", view=another_view)
+            await self.thread.send(_with_hint("Haluatko korjata vielä jotain muuta?", HINT_BUTTON), view=another_view)
             await another_view.wait()
             if not another_view.value:
                 return False  # go back to confirmation loop
@@ -703,7 +720,7 @@ class DiscordSubmissionFlow:
                 trigger = SearchTriggerView(self.author.id, modal)
                 msg_text = prompt if first_attempt else "🔍 Yritä uudelleen:"
                 first_attempt = False
-                await self.thread.send(msg_text, view=trigger)
+                await self.thread.send(_with_hint(msg_text, HINT_BUTTON), view=trigger)
 
                 timed_out = await trigger.wait()
                 if timed_out or not trigger.clicked:
@@ -740,7 +757,7 @@ class DiscordSubmissionFlow:
             n_more = max(0, len(matches) - 5)
             extra = f" (+{n_more} muuta — tarkenna hakua)" if n_more else ""
             view = OrganiserResultView(self.author.id, matches, "Hae järjestäjä")
-            await self.thread.send(f"Löytyi **{len(matches)}** tulosta{extra}. Valitse:", view=view)
+            await self.thread.send(_with_hint(f"Löytyi **{len(matches)}** tulosta{extra}. Valitse:", HINT_BUTTON), view=view)
             await view.wait()
 
             if view.selected_name is not None:
@@ -777,7 +794,7 @@ class DiscordSubmissionFlow:
                 trigger = PlaceSearchTriggerView(self.author.id, modal, show_manual=not first_attempt)
                 msg_text = prompt if first_attempt else "🔍 Yritä uudelleen:"
                 first_attempt = False
-                await self.thread.send(msg_text, view=trigger)
+                await self.thread.send(_with_hint(msg_text, HINT_BUTTON), view=trigger)
 
                 timed_out = await trigger.wait()
                 if timed_out:
@@ -822,7 +839,7 @@ class DiscordSubmissionFlow:
             n_more = max(0, len(matches) - 5)
             extra = f" (+{n_more} muuta — tarkenna hakua)" if n_more else ""
             view = PlaceResultView(self.author.id, matches, "Hae tapahtumapaikka")
-            await self.thread.send(f"Löytyi **{len(matches)}** tulosta{extra}. Valitse:", view=view)
+            await self.thread.send(_with_hint(f"Löytyi **{len(matches)}** tulosta{extra}. Valitse:", HINT_BUTTON), view=view)
             await view.wait()
 
             if view.selected is not None:
@@ -868,7 +885,7 @@ class DiscordSubmissionFlow:
         transform=None,
         timeout: int = QUESTION_TIMEOUT,
     ) -> str:
-        await self.thread.send(prompt)
+        await self.thread.send(_with_hint(prompt, HINT_TEXT))
         while True:
             try:
                 msg = await self.bot.wait_for(
@@ -903,7 +920,7 @@ class DiscordSubmissionFlow:
                 trigger = SearchTriggerView(self.author.id, modal)
                 msg_text = prompt if first_attempt else "🔍 Yritä uudelleen:"
                 first_attempt = False
-                await self.thread.send(msg_text, view=trigger)
+                await self.thread.send(_with_hint(msg_text, HINT_BUTTON), view=trigger)
 
                 timed_out = await trigger.wait()
                 if timed_out or not trigger.clicked:
@@ -933,7 +950,7 @@ class DiscordSubmissionFlow:
             n_more = max(0, len(matches) - 5)
             extra = f" (+{n_more} muuta — tarkenna hakua)" if n_more else ""
             view = SearchResultView(self.author.id, matches[:5], modal_title)
-            await self.thread.send(f"Löytyi **{len(matches)}** tulosta{extra}. Valitse:", view=view)
+            await self.thread.send(_with_hint(f"Löytyi **{len(matches)}** tulosta{extra}. Valitse:", HINT_BUTTON), view=view)
             await view.wait()
 
             if view.selected is not None:
@@ -960,7 +977,7 @@ class DiscordSubmissionFlow:
         required: bool = True,
     ) -> str:
         view = TaxonomySelectView(self.author.id, options, placeholder, required)
-        await self.thread.send(prompt, view=view)
+        await self.thread.send(_with_hint(prompt, HINT_BUTTON), view=view)
         await view.wait()
         if view.selected is None:
             raise asyncio.TimeoutError()
@@ -968,7 +985,7 @@ class DiscordSubmissionFlow:
 
     async def _ask_yesno(self, prompt: str) -> bool:
         view = YesNoView(self.author.id)
-        await self.thread.send(prompt, view=view)
+        await self.thread.send(_with_hint(prompt, HINT_BUTTON), view=view)
         await view.wait()
         if view.value is None:
             raise asyncio.TimeoutError()

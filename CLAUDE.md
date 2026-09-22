@@ -88,7 +88,7 @@ IMAP email poll  ──┘                          │
 
 ### Verification flow (Discord)
 Mirrors the previous bot pattern:
-1. Collect all fields via sequential questions in a private thread (60 s timeout per question).
+1. Collect all fields via sequential questions in a private thread (10 min timeout per question; every prompt says whether to click a button or type a message).
 2. Display full summary with all fields (including empty ones).
 3. User clicks **Kyllä / Ei** (Yes/No) — "Ovatko tiedot oikein?"
 4. If **Ei**: show `CorrectionView` — one button per field. User picks a field, sends corrected value, loop repeats.
@@ -165,6 +165,6 @@ No Docker, no deployment pipeline needed for MVP.
 
 - Use `discord.ui.View` + `discord.ui.Button` for all interactive choices.
 - Open a **private thread** per submission to keep the main channel clean.
-- Each `wait_for` call needs a `timeout` (60 s questions, 120 s buttons) with a Finnish cancellation message on timeout.
+- Each `wait_for` call needs a `timeout` (10 min for questions and buttons, 15 min for the description) with a Finnish cancellation message on timeout.
 - The correction loop: re-display the full summary after each correction, then ask for confirmation again.
 - All user-facing messages in **Finnish**.
